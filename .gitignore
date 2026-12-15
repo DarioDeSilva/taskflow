@@ -1,0 +1,20 @@
+# Compiled binaries
+/taskflow
+/taskflow-linux
+/resize
+/bin/
+
+# Local test images
+/input.jpg
+/output.jpg
+
+# macOS
+.DS_Store
+
+# Environment variables
+.env
+.env.*
+
+# Test artifacts
+*.test
+coverage.out
