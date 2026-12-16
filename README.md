@@ -28,8 +28,9 @@ go run ./cmd/resize input.jpg output.jpg 800
 ## Roadmap
 
 - [x] CLI image processor
-- [ ] Reusable image processing package
-- [ ] Automated unit and integration tests
+- [x] Reusable image processing package
+- [x] Automated unit and integration tests
+- [x] Sequential performance benchmarking
 - [ ] REST API
 - [ ] PostgreSQL job persistence
 - [ ] Redis message queue

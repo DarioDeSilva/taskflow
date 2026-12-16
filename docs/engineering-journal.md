@@ -60,3 +60,60 @@ image-processing CLI.
   number of jobs processed simultaneously.
 - Designing reusable components early makes extending an application
   into a distributed system easier.
+
+## Day 02 — December 15, 2026
+
+### Objective
+Refactor TaskFlow into reusable packages, introduce automated
+testing, and establish a sequential performance baseline.
+
+### What I built
+- Reusable internal image-processing package
+- 14 table-driven unit test cases
+- 4 image-processing integration tests
+- Dimension calculation and image-processing benchmarks
+
+### Concepts learned
+- Modular architecture and separation of concerns
+- Package visibility and dependency management
+- Table-driven testing and anonymous structs
+- Integration testing using temporary files
+- Statement coverage
+- Performance benchmarking and memory allocation
+
+### Challenges encountered
+- Correctly distinguishing expected errors from unexpected errors.
+- Ensuring tests validate distinct behaviors.
+- Understanding why passing tests do not guarantee correctness.
+- Differentiating interfaces from pointers to interfaces.
+
+### Engineering decisions
+- Separated CLI functionality from image-processing logic to
+  support future HTTP APIs and distributed workers.
+- Generated temporary test images to eliminate dependencies
+  on external files.
+- Used the testing.TB interface to share testing utilities
+  between unit tests and benchmarks.
+- Established a sequential baseline before introducing concurrency.
+
+### Performance baseline
+
+Hardware: Apple M4 Pro (ARM64)
+Workload: Synthetic 1920x1080 JPEG resized to 800x450
+
+| Metric | Result |
+|---|---:|
+| Processor statement coverage | 93.3% |
+| Passing test cases | 18/18 |
+| Average dimension calculation | 1.966 ns |
+| Average image processing time | 38.82 ms |
+| Sequential throughput | 25.76 images/sec |
+| Heap memory allocated per operation | 30.99 MiB |
+| Heap allocations per operation | 26 |
+
+### Key takeaways
+- Modular architecture improves maintainability and reusability.
+- High statement coverage does not guarantee correctness.
+- Benchmarks establish measurable baselines for optimization.
+- Image processing introduces significant memory allocation.
+- Increasing concurrency does not guarantee linear performance gains.
