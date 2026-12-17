@@ -1,12 +1,15 @@
 package processor
 
 import (
+	"errors"
 	"image"
 	"image/jpeg"
 	"os"
 
 	"golang.org/x/image/draw"
 )
+
+var ErrInvalidJPEG = errors.New("invalid JPEG image")
 
 func ProcessImage(input, output string, targetWidth int) error {
 	file, err := os.Open(input)
@@ -18,7 +21,7 @@ func ProcessImage(input, output string, targetWidth int) error {
 
 	img, err := jpeg.Decode(file)
 	if err != nil {
-		return err
+		return ErrInvalidJPEG
 	}
 
 	originalDimensions := Dimensions{

@@ -31,6 +31,9 @@ go run ./cmd/resize input.jpg output.jpg 800
 - [x] Reusable image processing package
 - [x] Automated unit and integration tests
 - [x] Sequential performance benchmarking
+- [x] HTTP server and health endpoint
+- [x] Synchronous image-processing API
+- [x] Multipart file uploads and request validation
 - [ ] REST API
 - [ ] PostgreSQL job persistence
 - [ ] Redis message queue

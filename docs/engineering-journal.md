@@ -117,3 +117,49 @@ Workload: Synthetic 1920x1080 JPEG resized to 800x450
 - Benchmarks establish measurable baselines for optimization.
 - Image processing introduces significant memory allocation.
 - Increasing concurrency does not guarantee linear performance gains.
+
+## Day 03 — Computer Networking and HTTP APIs
+
+### Objective
+Transform the standalone image processor into a network-accessible
+HTTP service.
+
+### What I built
+- HTTP server using Go's net/http package
+- GET /health endpoint with JSON serialization
+- POST /resize endpoint supporting multipart file uploads
+- Request validation and a 20 MiB request size limit
+- Temporary file management and automatic cleanup
+
+### Concepts learned
+- IP addresses, ports, sockets, and TCP connections
+- TCP vs. UDP and the three-way handshake
+- DNS and HTTP request lifecycles
+- HTTP methods and status codes
+- JSON serialization and multipart form data
+- Sentinel errors, errors.Is(), and errors.As()
+
+### Challenges encountered
+- Accidentally discarding returned errors from ProcessImage().
+- Distinguishing client errors from internal server errors.
+- Enforcing request size limits before image processing.
+- Understanding how multiple TCP connections share a server port.
+
+### Engineering decisions
+- Reused the processor package across the CLI and HTTP API.
+- Created isolated temporary directories for each request to
+  prevent concurrent requests from interfering with one another.
+- Implemented request size limits to control resource consumption.
+- Separated HTTP error handling from image-processing logic.
+
+### Testing
+Successfully completed seven manual API test cases covering
+valid requests, malformed inputs, and oversized uploads.
+
+### Key takeaways
+- TCP connections are distinguished using a four-tuple.
+- Network services must handle individual request failures
+  without terminating the application.
+- Modular architecture simplifies integration across interfaces.
+- Synchronous processing introduces potential scalability
+  limitations as request volume increases.
