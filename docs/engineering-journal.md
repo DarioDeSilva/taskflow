@@ -311,3 +311,40 @@ batch. Asynchronous acknowledgment excludes background completion.
 - Distributed synchronization requires coordination across processes.
 - Durable message queues will enable deferred processing during
   periods of high demand.
+
+## Day 6 — Multi-Workload Processing
+
+### What I learned
+
+- Go interfaces use implicit implementation.
+- Polymorphism allows workers to execute different workloads
+  through a common interface.
+- The Strategy pattern separates processing algorithms from
+  worker orchestration.
+- Streaming allows large datasets to be processed incrementally.
+- Buffered I/O reduces system call overhead.
+- Context cancellation allows long-running operations to stop.
+- Reusing memory reduces allocation and garbage collection overhead.
+- JSONB supports different workload parameters within one schema.
+
+### Performance results
+
+Benchmark filtering 1,000,000 CSV records on Apple M4 Pro.
+
+| Metric | Before | After |
+|---|---:|---:|
+| Processing time | 149.47 ms | 137.45 ms |
+| Throughput | 189.21 MB/s | 205.79 MB/s |
+| Allocated memory | 87.37 MiB | 26.33 MiB |
+| Allocations | 2,000,023 | 1,000,022 |
+
+Enabling csv.Reader.ReuseRecord reduced cumulative allocated
+memory by 69.9% and allocation count by 50%.
+
+### Architectural limitations
+
+- Workers currently run inside the API process.
+- Jobs can become stranded if the server crashes.
+- Local storage limits horizontal scalability.
+- Workload-specific request validation remains in the API.
+- API and database packages still need automated tests.

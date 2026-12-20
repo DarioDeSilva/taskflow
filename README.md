@@ -4,6 +4,8 @@ A distributed job processing platform built in Go, designed to
 execute asynchronous image-processing workloads with scalable
 workers and fault-tolerant execution.
 
+Optimized streaming CSV processing by reusing record buffers, reducing cumulative heap allocations by 69.9% and allocation count by 50%, while achieving 7.28 million records per second on a one-million-record benchmark using an Apple M4 Pro.
+
 ## Current Features
 
 - Command-line JPEG resizing

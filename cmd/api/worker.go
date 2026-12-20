@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"log"
+	"os"
 	"time"
 
 	"github.com/dariodesilva/taskflow/internal/database"
@@ -13,7 +15,8 @@ import (
 func (s *Server) processJob(
 	jobID string,
 	input string,
-	width int,
+	p processor.Processor,
+	parameters json.RawMessage,
 ) {
 	defer func() {
 		<-s.Semaphore
@@ -33,9 +36,14 @@ func (s *Server) processJob(
 		return
 	}
 
-	output := storage.OutputPath(jobID)
+	output := storage.OutputPath(jobID, p.Extension())
 
-	processErr := processor.ProcessImage(input, output, width)
+	processErr := p.Process(
+		ctx,
+		input,
+		output,
+		parameters,
+	)
 
 	updateCtx, updateCancel := context.WithTimeout(
 		context.Background(),
@@ -44,6 +52,8 @@ func (s *Server) processJob(
 	defer updateCancel()
 
 	if processErr != nil {
+		os.Remove(output)
+
 		err = database.MarkJobFailed(
 			updateCtx,
 			s.DB,

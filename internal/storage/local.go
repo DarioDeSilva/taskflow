@@ -16,7 +16,7 @@ func Init() error {
 }
 
 func SaveInput(file io.Reader) (string, error) {
-	dst, err := os.CreateTemp("data/inputs", "job-*.jpg")
+	dst, err := os.CreateTemp("data/inputs", "job-*")
 	if err != nil {
 		return "", fmt.Errorf("create input: %w", err)
 	}
@@ -39,6 +39,6 @@ func SaveInput(file io.Reader) (string, error) {
 	return path, nil
 }
 
-func OutputPath(jobID string) string {
-	return filepath.Join("data", "outputs", jobID+".jpg")
+func OutputPath(jobID string, extension string) string {
+	return filepath.Join("data", "outputs", jobID+extension)
 }

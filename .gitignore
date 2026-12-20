@@ -23,3 +23,10 @@ coverage.out
 # Local job storage
 /data/
 /async_output.jpg
+# Local test artifacts
+/input.csv
+/filtered.csv
+/resized.jpg
+
+# Local experiments
+/cmd/experiment/

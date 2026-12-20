@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dariodesilva/taskflow/internal/database"
+	"github.com/dariodesilva/taskflow/internal/processor"
 	"github.com/dariodesilva/taskflow/internal/storage"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -27,8 +28,7 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadSize)
 
-	file, _, err := r.FormFile("image")
-	if err != nil {
+	if err := r.ParseMultipartForm(maxUploadSize); err != nil {
 		var maxBytesErr *http.MaxBytesError
 
 		if errors.As(err, &maxBytesErr) {
@@ -37,16 +37,86 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		http.Error(w, "Missing or invalid image",
+		http.Error(w, "Invalid multipart request",
+			http.StatusBadRequest)
+		return
+	}
+
+	jobType := r.FormValue("type")
+
+	if jobType == "" {
+		jobType = "image_resize"
+	}
+
+	p, err := processor.GetProcessor(jobType)
+	if err != nil {
+		http.Error(w, "Unsupported job type",
+			http.StatusBadRequest)
+		return
+	}
+
+	file, _, err := r.FormFile("file")
+
+	// Support existing image upload requests
+	if errors.Is(err, http.ErrMissingFile) && jobType == "image_resize" {
+		file, _, err = r.FormFile("image")
+	}
+
+	if err != nil {
+		http.Error(w, "Missing or invalid file",
 			http.StatusBadRequest)
 		return
 	}
 	defer file.Close()
 
-	width, err := strconv.Atoi(r.FormValue("width"))
-	if err != nil || width <= 0 || width > 8192 {
-		http.Error(w, "Width must be between 1 and 8192",
+	var parameters map[string]any
+
+	switch jobType {
+	case "image_resize":
+		width, err := strconv.Atoi(r.FormValue("width"))
+
+		if err != nil || width <= 0 || width > 8192 {
+			http.Error(w, "Width must be between 1 and 8192",
+				http.StatusBadRequest)
+			return
+		}
+
+		parameters = map[string]any{
+			"width":   width,
+			"quality": 90,
+		}
+
+	case "csv_filter":
+		column := r.FormValue("column")
+		value := r.FormValue("value")
+
+		if column == "" {
+			http.Error(w, "Column is required",
+				http.StatusBadRequest)
+			return
+		}
+
+		if !r.PostForm.Has("value") {
+			http.Error(w, "Filter value is required",
+				http.StatusBadRequest)
+			return
+		}
+
+		parameters = map[string]any{
+			"column": column,
+			"value":  value,
+		}
+
+	default:
+		http.Error(w, "Unsupported job type",
 			http.StatusBadRequest)
+		return
+	}
+
+	rawParameters, err := json.Marshal(parameters)
+	if err != nil {
+		http.Error(w, "Failed to encode parameters",
+			http.StatusInternalServerError)
 		return
 	}
 
@@ -67,14 +137,9 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 		<-s.Semaphore
 
 		log.Printf("Save input: %v", err)
-		http.Error(w, "Failed to save image",
+		http.Error(w, "Failed to save file",
 			http.StatusInternalServerError)
 		return
-	}
-
-	parameters := map[string]any{
-		"width":   width,
-		"quality": 90,
 	}
 
 	ctx, cancel := context.WithTimeout(
@@ -86,7 +151,7 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 	jobID, err := database.CreateJob(
 		ctx,
 		s.DB,
-		"image_resize",
+		jobType,
 		parameters,
 	)
 
@@ -101,7 +166,7 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Launch background worker
-	go s.processJob(jobID, input, width)
+	go s.processJob(jobID, input, p, rawParameters)
 
 	// Immediately acknowledge the accepted job
 	w.Header().Set("Content-Type", "application/json")
@@ -172,7 +237,16 @@ func (s *Server) getJobResultHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	output := storage.OutputPath(job.ID)
+	p, err := processor.GetProcessor(job.Type)
+	if err != nil {
+		log.Printf("Get processor: %v", err)
+
+		http.Error(w, "Unsupported stored job type",
+			http.StatusInternalServerError)
+		return
+	}
+
+	output := storage.OutputPath(job.ID, p.Extension())
 
 	if _, err := os.Stat(output); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -186,11 +260,14 @@ func (s *Server) getJobResultHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Content-Type", p.ContentType())
+
 	w.Header().Set(
 		"Content-Disposition",
-		`attachment; filename="resized.jpg"`,
+		`attachment; filename="result`+p.Extension()+`"`,
 	)
+
+	http.ServeFile(w, r, output)
 
 	http.ServeFile(w, r, output)
 }

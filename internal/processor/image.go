@@ -1,6 +1,8 @@
 package processor
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"image"
 	"image/jpeg"
@@ -8,6 +10,46 @@ import (
 
 	"golang.org/x/image/draw"
 )
+
+type ImageProcessor struct{}
+
+type ImageParameters struct {
+	Width int `json:"width"`
+}
+
+var _ Processor = ImageProcessor{}
+
+func (p ImageProcessor) Process(
+	ctx context.Context,
+	input string,
+	output string,
+	parameters json.RawMessage,
+) error {
+
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	var params ImageParameters
+
+	if err := json.Unmarshal(parameters, &params); err != nil {
+		return err
+	}
+
+	if params.Width <= 0 || params.Width > 8192 {
+		return errors.New("invalid image width")
+	}
+
+	return ProcessImage(input, output, params.Width)
+}
+
+func (p ImageProcessor) Extension() string {
+	return ".jpg"
+}
+
+func (p ImageProcessor) ContentType() string {
+	return "image/jpeg"
+}
 
 var ErrInvalidJPEG = errors.New("invalid JPEG image")
 
