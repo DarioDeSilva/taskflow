@@ -25,6 +25,18 @@ Resize an image:
 go run ./cmd/resize input.jpg output.jpg 800
 ```
 
+## API Reference
+
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | /health | Check service health |
+| POST | /resize | Synchronous image resizing |
+| POST | /jobs | Submit an asynchronous job |
+| GET | /jobs | Retrieve recent jobs |
+| GET | /jobs/{id} | Retrieve job status |
+| GET | /jobs/{id}/events | Retrieve execution history |
+| GET | /jobs/{id}/result | Download completed result |
+
 ## Roadmap
 
 - [x] CLI image processor
@@ -40,8 +52,13 @@ go run ./cmd/resize input.jpg output.jpg 800
 - [x] Database connection pooling
 - [x] Automatic job event history
 - [x] Persistent job lifecycle tracking
+- [x] Asynchronous job submission
+- [x] Background job execution
+- [x] Bounded concurrency
+- [x] Job status polling
+- [x] Persistent local file storage
+- [x] Result downloads
 - [ ] Redis message queue
-- [ ] Concurrent workers
 - [ ] Docker containerization
 - [ ] Kubernetes orchestration
 - [ ] AWS deployment

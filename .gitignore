@@ -19,3 +19,7 @@
 # Test artifacts
 *.test
 coverage.out
+
+# Local job storage
+/data/
+/async_output.jpg

@@ -15,12 +15,14 @@ import (
 
 	"github.com/dariodesilva/taskflow/internal/database"
 	"github.com/dariodesilva/taskflow/internal/processor"
+	"github.com/dariodesilva/taskflow/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
 
 type Server struct {
-	DB *pgxpool.Pool
+	DB        *pgxpool.Pool
+	Semaphore chan struct{}
 }
 
 func main() {
@@ -48,14 +50,25 @@ func run() error {
 
 	log.Println("Successfully connected to PostgreSQL")
 
+	if err := storage.Init(); err != nil {
+		return fmt.Errorf("initialize storage: %w", err)
+	}
+
 	server := &Server{
-		DB: pool,
+		DB:        pool,
+		Semaphore: make(chan struct{}, 4),
 	}
 
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", healthHandler)
 	mux.HandleFunc("POST /resize", server.resizeHandler)
+
+	mux.HandleFunc("POST /jobs", server.submitJobHandler)
+	mux.HandleFunc("GET /jobs", server.getJobsHandler)
+	mux.HandleFunc("GET /jobs/{id}", server.getJobHandler)
+	mux.HandleFunc("GET /jobs/{id}/events", server.getJobEventsHandler)
+	mux.HandleFunc("GET /jobs/{id}/result", server.getJobResultHandler)
 
 	fmt.Println("Taskflow API running on http://127.0.0.1:8080")
 

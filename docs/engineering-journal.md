@@ -237,3 +237,77 @@ performance of retrieving the ten oldest pending jobs.
 - Persistent job history enables future monitoring, analytics,
   retries, and performance optimization.
 
+## Day 05 — Asynchronous APIs and Bounded Concurrency
+
+### Objective
+Transform TaskFlow into an asynchronous job processing application
+supporting concurrent execution, persistent results, and job monitoring.
+
+### What I built
+- RESTful job submission and retrieval endpoints
+- Job listing with configurable result limits
+- Job event history
+- Persistent local file storage
+- Background execution using goroutines
+- Bounded concurrency using buffered channels
+- HTTP 503 backpressure when processing capacity is exhausted
+- Independent result downloads
+
+### Concepts learned
+- Synchronous vs. asynchronous execution
+- Goroutines and the Go runtime scheduler
+- WaitGroups and buffered channels
+- Blocking vs. nonblocking semaphore acquisition
+- HTTP request context lifetimes
+- Resource ownership and cleanup
+- Throughput vs. latency
+- Process-local vs. distributed synchronization
+
+### Performance experiments
+
+Hardware: Apple M4 Pro
+Workload: 5184x3456 JPEG resized to 800x533
+
+| Metric | Result |
+|---|---:|
+| Average synchronous response latency | 705.06 ms |
+| Average asynchronous acknowledgment latency | 11.57 ms |
+| Client-facing response latency reduction | 98.36% |
+| Sequential processing throughput | 1.46 jobs/sec |
+| Concurrent batch throughput | 4.33 jobs/sec |
+| Estimated processing speedup | 2.96x |
+
+Measurements represent preliminary local experiments with
+three individual timing samples per endpoint and one concurrent
+batch. Asynchronous acknowledgment excludes background completion.
+
+### Concurrent request experiment
+- Submitted ten concurrent HTTP requests.
+- Accepted four requests and rejected six with HTTP 503.
+- Verified overlapping execution through PostgreSQL timestamps.
+- Verified processing capacity became available after completion.
+
+### Engineering decisions
+- Limited concurrent background processing to four jobs per instance.
+- Acquired semaphore slots before launching processing goroutines.
+- Separated background execution from HTTP request cancellation.
+- Returned HTTP 202 with independently accessible status and result URLs.
+- Stored processing results using job UUIDs.
+- Preserved synchronous processing for performance comparisons.
+
+### Current limitations
+- Background workers share the API process.
+- Excess jobs are rejected when processing capacity is exhausted.
+- Local files require retention and cleanup policies.
+- Input storage paths are not yet persisted in PostgreSQL.
+- Abandoned jobs require recovery mechanisms.
+- Processing concurrency limits apply independently to each instance.
+
+### Key takeaways
+- Asynchronous execution reduces client waiting time.
+- Concurrent processing can improve throughput while increasing
+  individual operation latency.
+- Bounded concurrency prevents uncontrolled processing workloads.
+- Distributed synchronization requires coordination across processes.
+- Durable message queues will enable deferred processing during
+  periods of high demand.
