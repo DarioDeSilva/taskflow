@@ -163,3 +163,77 @@ valid requests, malformed inputs, and oversized uploads.
 - Modular architecture simplifies integration across interfaces.
 - Synchronous processing introduces potential scalability
   limitations as request volume increases.
+
+## Day 04 — PostgreSQL and Database Engineering
+
+### Objective
+Introduce persistent job tracking, relational database design,
+transaction management, and database integration into TaskFlow.
+
+### What I built
+- PostgreSQL 17 database running through Docker Compose
+- Persistent storage using Docker volumes
+- Version-controlled SQL migrations
+- Jobs and job events tables
+- Automatic status history through database triggers
+- PostgreSQL connection pooling using pgx
+- Persistent tracking of successful and failed API jobs
+- UUID-based job identification
+
+### Concepts learned
+- Relational database architecture
+- Primary and foreign keys
+- Database constraints and referential integrity
+- B-tree indexes and composite indexes
+- Query planning and execution analysis
+- ACID transactions and rollback
+- Multi-Version Concurrency Control (MVCC)
+- Row-level locking and SKIP LOCKED
+- Database triggers
+- Dependency injection
+- Connection pooling
+- Context cancellation and timeouts
+- Parameterized SQL queries
+
+### Challenges encountered
+- Resolving Docker port conflicts with existing PostgreSQL services.
+- Understanding when the query planner prefers sequential scans.
+- Distinguishing database transaction recovery from application
+  failure recovery.
+- Managing database operations independently of HTTP request
+  cancellation.
+
+### Performance experiment
+Generated 100,000 synthetic job records and evaluated the query
+performance of retrieving the ten oldest pending jobs.
+
+| Metric | Before indexing | After indexing |
+|---|---:|---:|
+| Median execution time | 8.110 ms | 0.066 ms |
+| Warm buffer accesses | 726 | 10 |
+| Index storage | 2,208 KiB | 6,104 KiB |
+
+- Achieved a 122.88x median query speedup across three runs.
+- Reduced median query execution time by 99.19%.
+- Reduced warm buffer accesses by 98.62%.
+- Observed approximately 3.8 MiB of additional index storage.
+
+### Engineering decisions
+- Used UUIDs for externally visible job identifiers.
+- Used JSONB parameters to support multiple workload types.
+- Implemented database constraints to enforce data integrity.
+- Used conditional status updates to prevent duplicate job claims.
+- Maintained short database transactions to avoid holding
+  connections during expensive image-processing operations.
+- Used a connection pool to reuse database connections.
+- Automatically recorded status transitions using triggers.
+
+### Key takeaways
+- Database indexes introduce tradeoffs between read performance,
+  write performance, and storage consumption.
+- Query selectivity influences execution plan selection.
+- MVCC enables concurrent readers and writers.
+- Database transactions alone cannot recover abandoned jobs.
+- Persistent job history enables future monitoring, analytics,
+  retries, and performance optimization.
+

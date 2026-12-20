@@ -1,30 +1,65 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/dariodesilva/taskflow/internal/processor"
 	"io"
 	"log"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
+
+	"github.com/dariodesilva/taskflow/internal/database"
+	"github.com/dariodesilva/taskflow/internal/processor"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
 )
 
+type Server struct {
+	DB *pgxpool.Pool
+}
+
 func main() {
+	if err := run(); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func run() error {
+	if err := godotenv.Load(); err != nil {
+		log.Println("No .env loaded, using system environment")
+	}
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	pool, err := database.Connect(ctx)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	log.Println("Successfully connected to PostgreSQL")
+
+	server := &Server{
+		DB: pool,
+	}
+
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /health", healthHandler)
-	mux.HandleFunc("POST /resize", resizeHandler)
+	mux.HandleFunc("POST /resize", server.resizeHandler)
 
 	fmt.Println("Taskflow API running on http://127.0.0.1:8080")
 
-	err := http.ListenAndServe("127.0.0.1:8080", mux)
-	if err != nil {
-		log.Fatal(err)
-	}
+	return http.ListenAndServe("127.0.0.1:8080", mux)
 }
 
 func healthHandler(w http.ResponseWriter, r *http.Request) {
@@ -38,7 +73,7 @@ func healthHandler(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(response)
 }
 
-func resizeHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Server) resizeHandler(w http.ResponseWriter, r *http.Request) {
 	const maxUploadSize = 20 << 20
 
 	if r.ContentLength > maxUploadSize {
@@ -107,14 +142,67 @@ func resizeHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	err = processor.ProcessImage(input, output, width)
+	ctx := r.Context()
+
+	parameters := map[string]any{
+		"width":   width,
+		"quality": 90,
+	}
+
+	jobID, err := database.CreateJob(ctx, s.DB, "image_resize", parameters)
 	if err != nil {
-		if errors.Is(err, processor.ErrInvalidJPEG) {
+		log.Printf("Create job: %v", err)
+		http.Error(w, "Failed to create job", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("X-Job-ID", jobID)
+
+	err = database.MarkJobProcessing(ctx, s.DB, jobID)
+	if err != nil {
+		log.Printf("Start job: %v", err)
+		http.Error(w, "Failed to start job",
+			http.StatusInternalServerError)
+		return
+	}
+
+	processErr := processor.ProcessImage(input, output, width)
+
+	updateCtx, cancel := context.WithTimeout(
+		context.WithoutCancel(ctx),
+		5*time.Second,
+	)
+	defer cancel()
+
+	if processErr != nil {
+		dbErr := database.MarkJobFailed(
+			updateCtx,
+			s.DB,
+			jobID,
+			processErr.Error(),
+		)
+
+		if dbErr != nil {
+			log.Printf("Record failed job: %v", dbErr)
+			http.Error(w, "Failed to record job status",
+				http.StatusInternalServerError)
+			return
+		}
+
+		if errors.Is(processErr, processor.ErrInvalidJPEG) {
 			http.Error(w, "Invalid JPEG", http.StatusBadRequest)
 			return
 		}
 
 		http.Error(w, "Failed to process image",
+			http.StatusInternalServerError)
+		return
+	}
+
+	err = database.MarkJobCompleted(updateCtx, s.DB, jobID)
+	if err != nil {
+		log.Printf("Complete job: %v", err)
+		http.Error(w, "Failed to complete job",
 			http.StatusInternalServerError)
 		return
 	}

@@ -34,8 +34,12 @@ go run ./cmd/resize input.jpg output.jpg 800
 - [x] HTTP server and health endpoint
 - [x] Synchronous image-processing API
 - [x] Multipart file uploads and request validation
-- [ ] REST API
-- [ ] PostgreSQL job persistence
+- [x] PostgreSQL job persistence
+- [x] Docker Compose database environment
+- [x] SQL migrations
+- [x] Database connection pooling
+- [x] Automatic job event history
+- [x] Persistent job lifecycle tracking
 - [ ] Redis message queue
 - [ ] Concurrent workers
 - [ ] Docker containerization
