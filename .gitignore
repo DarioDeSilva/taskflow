@@ -30,3 +30,11 @@ coverage.out
 
 # Local experiments
 /cmd/experiment/
+
+# PDF testing artifacts
+/input.pdf
+/extracted.pdf
+/api_extracted.pdf
+/corrupted.pdf
+/failed.pdf
+/cmd/pdfexperiment/

@@ -106,6 +106,31 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 			"column": column,
 			"value":  value,
 		}
+	case "pdf_extract":
+		startPage, err := strconv.Atoi(
+			r.FormValue("start_page"),
+		)
+
+		if err != nil || startPage < 1 {
+			http.Error(w, "Start page must be a positive integer",
+				http.StatusBadRequest)
+			return
+		}
+
+		endPage, err := strconv.Atoi(
+			r.FormValue("end_page"),
+		)
+
+		if err != nil || endPage < startPage {
+			http.Error(w, "End page must be greater than or equal to start page",
+				http.StatusBadRequest)
+			return
+		}
+
+		parameters = map[string]any{
+			"start_page": startPage,
+			"end_page":   endPage,
+		}
 
 	default:
 		http.Error(w, "Unsupported job type",

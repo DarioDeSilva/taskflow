@@ -348,3 +348,44 @@ memory by 69.9% and allocation count by 50%.
 - Local storage limits horizontal scalability.
 - Workload-specific request validation remains in the API.
 - API and database packages still need automated tests.
+
+## Day 7 — PDF Processing and External Processes
+
+### What I learned
+
+- Goroutines share an address space within a Go process,
+  while external processes have separate address spaces.
+- Go's os/exec package enables external process management.
+- CommandContext supports process cancellation and timeouts.
+- Exit codes communicate execution outcomes.
+- Nested contexts propagate cancellation and deadlines.
+- errors.Is checks error values while errors.As checks error types.
+- Integration tests verify interactions between components.
+- Generated test fixtures improve reproducibility.
+- Shared worker pools can create resource contention.
+- Separating APIs and workers enables independent scaling.
+
+### Implementation
+
+- Added PDF page extraction through QPDF.
+- Implemented a 30-second processing timeout.
+- Added output validation and warning handling.
+- Implemented six automated PDF tests.
+- Extended the asynchronous API to support three workloads.
+- Verified overlapping image and PDF execution.
+- Verified asynchronous failure handling and persistence.
+
+### Performance observations
+
+- Image resizing: 501.77 ms.
+- PDF extraction: 38.91 ms.
+- Processor statement coverage: 72.7%.
+
+### Current limitations
+
+- Workers share the API process.
+- No durable job queue.
+- No automatic retries or crash recovery.
+- Local filesystem storage limits horizontal scaling.
+- All workloads compete for four processing slots.
+
