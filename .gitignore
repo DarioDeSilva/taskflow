@@ -30,6 +30,7 @@ coverage.out
 
 # Local experiments
 /cmd/experiment/
+/cmd/redisexperiment/
 
 # PDF testing artifacts
 /input.pdf

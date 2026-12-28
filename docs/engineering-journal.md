@@ -389,3 +389,101 @@ memory by 69.9% and allocation count by 50%.
 - Local filesystem storage limits horizontal scaling.
 - All workloads compete for four processing slots.
 
+# Day 8 — Redis and Distributed Message Queues
+
+## Objective
+
+Learn how message queues decouple job submission from
+execution and implement reusable Redis Streams infrastructure.
+
+## What I built
+
+- Added Redis to Docker Compose with persistent storage.
+- Configured append-only file persistence.
+- Established Redis connectivity using go-redis.
+- Implemented connection pooling and environment configuration.
+- Created a reusable queue package.
+- Implemented consumer group initialization.
+- Implemented message publishing, consumption,
+  acknowledgment and recovery.
+- Created an automated Redis integration test.
+
+## What I learned
+
+### Redis
+
+Redis is an in-memory data store supporting caching,
+message queues and other data structures.
+
+TTL controls how long stored data remains available.
+Timeouts control how long an operation is permitted to run.
+
+Connection pooling reduces unnecessary TCP connection
+establishment overhead.
+
+### Producer-consumer architecture
+
+The API acts as a producer by submitting jobs.
+Workers act as consumers by retrieving and executing jobs.
+
+A queue allows incoming work to wait when workers are busy
+and enables independent scaling of producers and consumers.
+
+### Redis Streams
+
+- XADD publishes messages.
+- XREADGROUP distributes messages among consumers.
+- XACK acknowledges handled messages.
+- XPENDING inspects unacknowledged messages.
+- XAUTOCLAIM transfers ownership of idle pending messages.
+
+Redis retains stream entries after acknowledgment until
+they are deleted or trimmed.
+
+### Fault tolerance
+
+Delivery and acknowledgment are separate operations.
+
+If a worker crashes before acknowledgment, another worker
+can reclaim its message.
+
+Reclaiming a message does not terminate the original worker,
+which introduces the possibility of duplicate execution.
+
+At-least-once delivery requires careful handling of duplicate
+messages and idempotent processing.
+
+### Operating systems connections
+
+Blocking reads reduce busy waiting and unnecessary CPU usage.
+
+Atomic Redis operations prevent lost updates when multiple
+clients modify shared values.
+
+Docker port mapping allows applications running on the host
+to communicate with containerized services.
+
+## Testing results
+
+- Successfully published and consumed Redis messages.
+- Simulated worker failure by withholding acknowledgment.
+- Successfully reassigned abandoned messages.
+- Verified zero remaining pending messages.
+- Queue statement coverage reached 69.7%.
+- Processor statement coverage remained at 72.7%.
+- Existing tests passed with the Go race detector enabled.
+
+## Current limitations
+
+- The API still launches background goroutines directly.
+- The Redis queue has not yet been integrated into the API.
+- Workers are not independent processes.
+- PostgreSQL does not yet persist input file locations.
+- Automatic retry and recovery policies remain unimplemented.
+- Redis caching has been explored but not integrated.
+
+## Next steps
+
+Separate the API and workers into independent executables,
+connect them through Redis Streams and verify that queued
+jobs can be processed independently of the API lifecycle.

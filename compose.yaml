@@ -17,6 +17,28 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+  redis:
+    image: redis:8-alpine
+
+    ports:
+      - "127.0.0.1:16379:6379"
+
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+
+    volumes:
+      - redis_data:/data
+
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
 
 volumes:
   postgres_data:
+  redis_data:
