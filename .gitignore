@@ -39,3 +39,11 @@ coverage.out
 /corrupted.pdf
 /failed.pdf
 /cmd/pdfexperiment/
+
+# Compiled binaries
+/worker
+/api
+/taskflow
+
+# Local testing artifacts
+/recovered.jpg

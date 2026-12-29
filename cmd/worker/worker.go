@@ -10,6 +10,7 @@ import (
 
 	"github.com/dariodesilva/taskflow/internal/database"
 	"github.com/dariodesilva/taskflow/internal/processor"
+	"github.com/dariodesilva/taskflow/internal/retry"
 	"github.com/dariodesilva/taskflow/internal/storage"
 	"github.com/jackc/pgx/v5"
 )
@@ -21,10 +22,34 @@ func (w *Worker) ProcessJob(jobID string) error {
 	)
 	defer cancel()
 
-	job, err := database.ClaimJob(ctx, w.DB, jobID)
+	job, err := database.ClaimJob(
+		ctx,
+		w.DB,
+		jobID,
+		w.Name,
+	)
 
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
+			exhausted, finalizeErr := database.FinalizeExhaustedJob(
+				ctx,
+				w.DB,
+				jobID,
+			)
+
+			if finalizeErr != nil {
+				return finalizeErr
+			}
+
+			if exhausted {
+				log.Printf(
+					"Job %s exhausted all attempts",
+					jobID,
+				)
+
+				return nil
+			}
+
 			existing, lookupErr := database.GetJobByID(
 				ctx,
 				w.DB,
@@ -68,11 +93,12 @@ func (w *Worker) ProcessJob(jobID string) error {
 
 	p, err := processor.GetProcessor(job.Type)
 	if err != nil {
-		return w.recordFailure(job.ID, err)
+		return w.recordFailure(job, err)
 	}
 
-	output := storage.OutputPath(
+	output := storage.AttemptOutputPath(
 		job.ID,
+		job.Attempts,
 		p.Extension(),
 	)
 
@@ -86,7 +112,7 @@ func (w *Worker) ProcessJob(jobID string) error {
 	if processErr != nil {
 		os.Remove(output)
 
-		return w.recordFailure(job.ID, processErr)
+		return w.recordFailure(job, processErr)
 	}
 
 	updateCtx, updateCancel := context.WithTimeout(
@@ -95,13 +121,21 @@ func (w *Worker) ProcessJob(jobID string) error {
 	)
 	defer updateCancel()
 
-	err = database.MarkJobCompleted(
+	err = database.CompleteJob(
 		updateCtx,
 		w.DB,
-		job.ID,
+		job,
 	)
 
 	if err != nil {
+		if errors.Is(err, database.ErrLeaseLost) {
+			log.Printf(
+				"Lease lost for job %s attempt %d",
+				job.ID,
+				job.Attempts,
+			)
+		}
+
 		return fmt.Errorf("complete job: %w", err)
 	}
 
@@ -115,19 +149,49 @@ func (w *Worker) ProcessJob(jobID string) error {
 }
 
 func (w *Worker) recordFailure(
-	jobID string,
+	job database.WorkerJob,
 	processErr error,
 ) error {
+
 	ctx, cancel := context.WithTimeout(
 		context.Background(),
 		5*time.Second,
 	)
 	defer cancel()
 
-	err := database.MarkJobFailed(
+	if retry.IsRetryable(processErr) &&
+		job.Attempts < job.MaxAttempts {
+
+		delay := retry.Delay(job.Attempts)
+
+		err := database.ScheduleRetry(
+			ctx,
+			w.DB,
+			job,
+			processErr.Error(),
+			delay,
+		)
+
+		if err != nil {
+			return fmt.Errorf("schedule retry: %w", err)
+		}
+
+		log.Printf(
+			"Job %s failed on attempt %d/%d. Retrying in %d seconds: %v",
+			job.ID,
+			job.Attempts,
+			job.MaxAttempts,
+			delay,
+			processErr,
+		)
+
+		return nil
+	}
+
+	err := database.FailJob(
 		ctx,
 		w.DB,
-		jobID,
+		job,
 		processErr.Error(),
 	)
 
@@ -136,8 +200,9 @@ func (w *Worker) recordFailure(
 	}
 
 	log.Printf(
-		"Job %s failed: %v",
-		jobID,
+		"Job %s permanently failed after %d attempt(s): %v",
+		job.ID,
+		job.Attempts,
 		processErr,
 	)
 

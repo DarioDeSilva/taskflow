@@ -611,3 +611,128 @@ while the API remained offline.
 Implement retries, worker failure recovery, processing leases,
 idempotency protections and dead-letter handling.
 
+## Day 10 — December 29, 2026
+
+### Objective
+
+Improve the reliability of Taskflow by introducing worker
+failure recovery, retry scheduling, and dead-letter handling.
+
+### Implementation
+
+- Introduced PostgreSQL worker leases and ownership tracking.
+- Implemented atomic reclamation of expired jobs.
+- Added attempt-based fencing to prevent stale workers
+  from modifying job state.
+- Introduced attempt-specific output file paths.
+- Implemented exponential backoff with randomized jitter.
+- Classified transient and permanent processing errors.
+- Built a concurrent retry dispatcher using PostgreSQL
+  transactions and FOR UPDATE SKIP LOCKED.
+- Integrated Redis XAUTOCLAIM for abandoned messages.
+- Implemented a PostgreSQL-backed dead-letter queue.
+- Added graceful coordination of worker and dispatcher shutdown.
+
+### Concepts learned
+
+#### Worker leases
+
+A lease grants a worker temporary ownership of a job.
+If the worker crashes, another worker can reclaim the job
+after the lease expires.
+
+#### Fencing
+
+Worker identifiers and attempt numbers prevent outdated
+workers from completing jobs after ownership has changed.
+
+#### Exponential backoff and jitter
+
+Increasing delays between retry attempts reduces pressure
+on unavailable dependencies. Randomized jitter prevents
+multiple workers from retrying simultaneously.
+
+#### At-least-once delivery
+
+Redis messages may be delivered multiple times.
+Workers must account for duplicate deliveries and avoid
+repeating finalized jobs.
+
+#### Dead-letter queues
+
+Unrecoverable messages and exhausted jobs are preserved
+for investigation without consuming additional processing
+resources indefinitely.
+
+### Experiments
+
+#### Worker crash recovery
+
+Simulated an abandoned image processing job by manually
+assigning a Redis message and PostgreSQL lease to an
+unavailable worker.
+
+A replacement worker automatically recovered the message
+and successfully completed the job.
+
+| Metric | Result |
+|---|---|
+| Execution attempts | 2 |
+| Recovery processing time | 826 ms |
+| Output dimensions | 800 × 533 |
+| Remaining pending messages | 0 |
+
+#### Retry exhaustion
+
+Simulated a worker failure after three execution attempts.
+
+The job transitioned to failed, generated one dead-letter
+entry, and was acknowledged without another execution.
+
+#### Duplicate delivery
+
+Republished an exhausted job to Redis.
+
+The job remained failed with three attempts and exactly
+one dead-letter entry.
+
+#### Malformed messages
+
+Submitted three malformed Redis messages containing
+missing, invalid, and empty job identifiers.
+
+All three were recorded in the dead-letter queue and
+acknowledged successfully.
+
+### Automated testing
+
+| Package | Statement coverage |
+|---|---|
+| Processor | 72.7% |
+| Queue | 69.7% |
+| Retry | 95.0% |
+
+Formatting, static analysis, race detection, and compilation
+completed successfully.
+
+### Remaining limitations
+
+- PostgreSQL and Redis writes are not atomic across systems.
+- Local file storage limits deployment across multiple machines.
+- Long-running workloads may require lease renewal.
+- Worker and database integration tests need automation.
+
+### Reflection
+
+Today I learned how distributed systems recover from
+partial failures and why reliable execution requires
+coordination between multiple components.
+
+One of the most important lessons was that a worker can
+crash at any point during execution, including after
+successfully processing a job but before acknowledging
+its message.
+
+I also learned how database transactions, idempotency,
+leases, and retry policies work together to maintain
+consistent application state.

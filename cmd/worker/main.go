@@ -6,14 +6,17 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/dariodesilva/taskflow/internal/database"
 	"github.com/dariodesilva/taskflow/internal/queue"
 	"github.com/dariodesilva/taskflow/internal/storage"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
+	"github.com/redis/go-redis/v9"
 )
 
 type Worker struct {
@@ -85,7 +88,19 @@ func run() error {
 
 	log.Printf("Worker %s started", worker.Name)
 
+	var wg sync.WaitGroup
+
+	wg.Add(1)
+
+	go func() {
+		defer wg.Done()
+		worker.RunRetryDispatcher(ctx)
+	}()
+
 	worker.Listen(ctx)
+
+	stop()
+	wg.Wait()
 
 	log.Printf("Worker %s stopped", worker.Name)
 
@@ -93,9 +108,49 @@ func run() error {
 }
 
 func (w *Worker) Listen(ctx context.Context) {
+	recoveryTicker := time.NewTicker(10 * time.Second)
+	defer recoveryTicker.Stop()
+
+	cursor := "0-0"
+
 	for {
 		if ctx.Err() != nil {
 			return
+		}
+
+		select {
+		case <-recoveryTicker.C:
+			messages, next, err := w.Queue.Recover(
+				ctx,
+				w.Name,
+				4*time.Minute,
+				cursor,
+			)
+
+			if err != nil {
+				if ctx.Err() != nil {
+					return
+				}
+
+				log.Printf("Recovery error: %v", err)
+			} else {
+				cursor = next
+
+				if len(messages) > 0 {
+					message := messages[0]
+
+					log.Printf(
+						"Worker %s recovered message %s",
+						w.Name,
+						message.ID,
+					)
+
+					w.HandleMessage(&message)
+					continue
+				}
+			}
+
+		default:
 		}
 
 		message, err := w.Queue.Dequeue(ctx, w.Name)
@@ -114,42 +169,74 @@ func (w *Worker) Listen(ctx context.Context) {
 			continue
 		}
 
-		jobID, ok := message.Values["job_id"].(string)
+		w.HandleMessage(message)
+	}
+}
 
-		if !ok || jobID == "" {
-			log.Printf("Invalid message: %s", message.ID)
-			continue
-		}
+func (w *Worker) HandleMessage(message *redis.XMessage) {
+	jobID, ok := message.Values["job_id"].(string)
 
-		log.Printf(
-			"Worker %s received job %s",
-			w.Name,
-			jobID,
-		)
+	var uuid pgtype.UUID
 
-		err = w.ProcessJob(jobID)
+	if !ok || jobID == "" || uuid.Scan(jobID) != nil {
+		log.Printf("Invalid message: %s", message.ID)
 
-		if err != nil {
-			log.Printf("Job %s handling error: %v", jobID, err)
-			continue
-		}
-
-		ackCtx, cancel := context.WithTimeout(
+		ctx, cancel := context.WithTimeout(
 			context.Background(),
 			5*time.Second,
 		)
 
-		err = w.Queue.Acknowledge(
-			ackCtx,
+		err := database.RecordDeadLetter(
+			ctx,
+			w.DB,
 			message.ID,
+			"Missing or invalid job ID",
 		)
+
 		cancel()
 
 		if err != nil {
-			log.Printf("Acknowledge error: %v", err)
-			continue
+			log.Printf("Dead letter error: %v", err)
+			return
 		}
 
-		log.Printf("Acknowledged message %s", message.ID)
+		w.acknowledgeMessage(message.ID)
+		return
 	}
+
+	log.Printf(
+		"Worker %s received job %s",
+		w.Name,
+		jobID,
+	)
+
+	err := w.ProcessJob(jobID)
+
+	if err != nil {
+		log.Printf(
+			"Job %s handling error: %v",
+			jobID,
+			err,
+		)
+		return
+	}
+
+	w.acknowledgeMessage(message.ID)
+}
+
+func (w *Worker) acknowledgeMessage(messageID string) {
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
+	defer cancel()
+
+	err := w.Queue.Acknowledge(ctx, messageID)
+
+	if err != nil {
+		log.Printf("Acknowledge error: %v", err)
+		return
+	}
+
+	log.Printf("Acknowledged message %s", messageID)
 }

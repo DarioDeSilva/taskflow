@@ -266,7 +266,11 @@ func (s *Server) getJobResultHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	output := storage.OutputPath(job.ID, p.Extension())
+	output := storage.AttemptOutputPath(
+		job.ID,
+		job.Attempts,
+		p.Extension(),
+	)
 
 	if _, err := os.Stat(output); err != nil {
 		if errors.Is(err, os.ErrNotExist) {

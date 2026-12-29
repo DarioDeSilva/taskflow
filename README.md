@@ -106,6 +106,59 @@ go run ./cmd/resize input.jpg output.jpg 800
 | GET | /jobs/{id}/events | Retrieve execution history |
 | GET | /jobs/{id}/result | Download completed result |
 
+## Fault Tolerance and Recovery
+
+Taskflow implements fault-tolerant asynchronous processing
+using PostgreSQL and Redis Streams.
+
+### Reliability mechanisms
+
+- Atomic job claiming through PostgreSQL
+- Worker ownership with expiring leases
+- Redis Streams abandoned message recovery
+- Exponential backoff with randomized jitter
+- Transient and permanent error classification
+- Maximum execution attempts
+- Scheduled retry dispatching
+- PostgreSQL-backed dead-letter queue
+- Attempt-specific output storage
+- Duplicate delivery handling
+
+### Recovery configuration
+
+| Setting | Value |
+|---|---|
+| Processing context timeout | 2 minutes |
+| Worker lease | 3 minutes |
+| Redis recovery threshold | 4 minutes |
+| Recovery polling interval | 10 seconds |
+| Retry dispatcher interval | 1 second |
+| Default maximum attempts | 3 |
+
+### Reliability testing
+
+Local integration experiments verified successful recovery
+of abandoned jobs, rejection of stale worker updates,
+retry exhaustion, malformed message handling, and
+duplicate delivery handling.
+
+A simulated worker failure was successfully recovered
+on the second attempt, producing a valid resized image
+without client resubmission.
+
+Taskflow uses at-least-once message delivery with
+database-backed ownership checks to protect job state.
+
+### Database migrations
+
+Apply migrations in numerical order.
+
+- 001_create_jobs.sql
+- 002_create_job_events_trigger.sql
+- 003_add_input_path.sql
+- 004_add_job_leases.sql
+- 005_create_dead_letters.sql
+
 ## Roadmap
 
 - [x] CLI image processor

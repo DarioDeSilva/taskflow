@@ -42,3 +42,22 @@ func SaveInput(file io.Reader) (string, error) {
 func OutputPath(jobID string, extension string) string {
 	return filepath.Join("data", "outputs", jobID+extension)
 }
+
+func AttemptOutputPath(
+	jobID string,
+	attempt int,
+	extension string,
+) string {
+	if attempt == 1 {
+		return OutputPath(jobID, extension)
+	}
+
+	filename := fmt.Sprintf(
+		"%s-%d%s",
+		jobID,
+		attempt,
+		extension,
+	)
+
+	return filepath.Join("data", "outputs", filename)
+}

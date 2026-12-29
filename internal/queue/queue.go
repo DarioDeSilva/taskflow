@@ -121,7 +121,7 @@ func (q *Queue) Recover(
 			Consumer: consumer,
 			MinIdle:  minIdle,
 			Start:    start,
-			Count:    10,
+			Count:    1,
 		},
 	).Result()
 
