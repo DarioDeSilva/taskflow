@@ -54,6 +54,32 @@ records on an Apple M4 Pro.
 Reusing CSV record buffers reduced allocation overhead and
 achieved approximately 7.28 million records per second.
 
+### Horizontal Worker Scaling
+
+End-to-end load testing with batches of 12 concurrent JPEG
+resizing submissions on an Apple M4 Pro with 24 GB RAM.
+
+| Workers | Batch time | Throughput | Speedup |
+|---|---:|---:|---:|
+| 1 | 5.696s | 2.11 jobs/s | 1.00x |
+| 2 | 3.012s | 3.98 jobs/s | 1.89x |
+| 4 | 1.804s | 6.65 jobs/s | 3.16x |
+
+Scaling from one to four worker processes increased measured
+throughput by 215.7% and reduced batch completion time by 68.3%.
+
+All 36 submitted jobs completed successfully across the three
+benchmark runs.
+
+### Architecture
+
+- Go HTTP API for workload submission and status retrieval
+- Redis Streams for asynchronous job distribution
+- PostgreSQL for persistent job metadata and event history
+- Independently scalable worker processes
+- Atomic job claiming and message acknowledgments
+- Shared local filesystem for input and output storage
+
 ## Getting Started
 
 Install dependencies:

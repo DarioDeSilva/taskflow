@@ -15,14 +15,15 @@ import (
 
 	"github.com/dariodesilva/taskflow/internal/database"
 	"github.com/dariodesilva/taskflow/internal/processor"
+	"github.com/dariodesilva/taskflow/internal/queue"
 	"github.com/dariodesilva/taskflow/internal/storage"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
 )
 
 type Server struct {
-	DB        *pgxpool.Pool
-	Semaphore chan struct{}
+	DB    *pgxpool.Pool
+	Queue *queue.Queue
 }
 
 func main() {
@@ -50,13 +51,29 @@ func run() error {
 
 	log.Println("Successfully connected to PostgreSQL")
 
+	redisClient, err := queue.Connect(ctx)
+	if err != nil {
+		return fmt.Errorf("connect to Redis: %w", err)
+	}
+	defer redisClient.Close()
+
+	log.Println("Successfully connected to Redis")
+
+	jobQueue := queue.New(redisClient)
+
+	if err := jobQueue.CreateGroup(ctx); err != nil {
+		return fmt.Errorf("initialize consumer group: %w", err)
+	}
+
+	log.Println("Redis consumer group initialized")
+
 	if err := storage.Init(); err != nil {
 		return fmt.Errorf("initialize storage: %w", err)
 	}
 
 	server := &Server{
-		DB:        pool,
-		Semaphore: make(chan struct{}, 4),
+		DB:    pool,
+		Queue: jobQueue,
 	}
 
 	mux := http.NewServeMux()
@@ -162,7 +179,7 @@ func (s *Server) resizeHandler(w http.ResponseWriter, r *http.Request) {
 		"quality": 90,
 	}
 
-	jobID, err := database.CreateJob(ctx, s.DB, "image_resize", parameters)
+	jobID, err := database.CreateJob(ctx, s.DB, "image_resize", parameters, nil)
 	if err != nil {
 		log.Printf("Create job: %v", err)
 		http.Error(w, "Failed to create job", http.StatusInternalServerError)

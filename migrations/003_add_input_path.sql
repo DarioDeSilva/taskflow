@@ -1,0 +1,6 @@
+BEGIN;
+
+ALTER TABLE jobs
+ADD COLUMN input_path TEXT;
+
+COMMIT;

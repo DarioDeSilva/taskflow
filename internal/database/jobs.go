@@ -13,6 +13,7 @@ func CreateJob(
 	pool *pgxpool.Pool,
 	jobType string,
 	parameters map[string]any,
+	inputPath *string,
 ) (string, error) {
 
 	data, err := json.Marshal(parameters)
@@ -21,14 +22,25 @@ func CreateJob(
 	}
 
 	query := `
-		INSERT INTO jobs (type, parameters)
-		VALUES ($1, $2::jsonb)
-		RETURNING id::text
-	`
+        INSERT INTO jobs (
+            type,
+            parameters,
+            input_path
+        )
+        VALUES ($1, $2::jsonb, $3)
+        RETURNING id::text
+    `
 
 	var id string
 
-	err = pool.QueryRow(ctx, query, jobType, data).Scan(&id)
+	err = pool.QueryRow(
+		ctx,
+		query,
+		jobType,
+		data,
+		inputPath,
+	).Scan(&id)
+
 	if err != nil {
 		return "", fmt.Errorf("create job: %w", err)
 	}

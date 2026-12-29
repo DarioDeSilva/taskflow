@@ -48,7 +48,7 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 		jobType = "image_resize"
 	}
 
-	p, err := processor.GetProcessor(jobType)
+	_, err := processor.GetProcessor(jobType)
 	if err != nil {
 		http.Error(w, "Unsupported job type",
 			http.StatusBadRequest)
@@ -138,29 +138,9 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rawParameters, err := json.Marshal(parameters)
-	if err != nil {
-		http.Error(w, "Failed to encode parameters",
-			http.StatusInternalServerError)
-		return
-	}
-
-	// Attempt to acquire a processing slot
-	select {
-	case s.Semaphore <- struct{}{}:
-		// Successfully acquired a slot
-	default:
-		w.Header().Set("Retry-After", "2")
-		http.Error(w, "All workers are busy",
-			http.StatusServiceUnavailable)
-		return
-	}
-
 	// Persist the uploaded image
 	input, err := storage.SaveInput(file)
 	if err != nil {
-		<-s.Semaphore
-
 		log.Printf("Save input: %v", err)
 		http.Error(w, "Failed to save file",
 			http.StatusInternalServerError)
@@ -178,10 +158,10 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 		s.DB,
 		jobType,
 		parameters,
+		&input,
 	)
 
 	if err != nil {
-		<-s.Semaphore
 		os.Remove(input)
 
 		log.Printf("Create job: %v", err)
@@ -191,7 +171,22 @@ func (s *Server) submitJobHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Launch background worker
-	go s.processJob(jobID, input, p, rawParameters)
+	messageID, err := s.Queue.Enqueue(ctx, jobID)
+	if err != nil {
+		log.Printf("Enqueue job %s: %v", jobID, err)
+
+		w.Header().Set("X-Job-ID", jobID)
+
+		http.Error(w, "Failed to confirm job submission",
+			http.StatusServiceUnavailable)
+		return
+	}
+
+	log.Printf(
+		"Enqueued job %s with message ID %s",
+		jobID,
+		messageID,
+	)
 
 	// Immediately acknowledge the accepted job
 	w.Header().Set("Content-Type", "application/json")
@@ -291,8 +286,6 @@ func (s *Server) getJobResultHandler(w http.ResponseWriter, r *http.Request) {
 		"Content-Disposition",
 		`attachment; filename="result`+p.Extension()+`"`,
 	)
-
-	http.ServeFile(w, r, output)
 
 	http.ServeFile(w, r, output)
 }

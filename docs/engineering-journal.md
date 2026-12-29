@@ -487,3 +487,127 @@ to communicate with containerized services.
 Separate the API and workers into independent executables,
 connect them through Redis Streams and verify that queued
 jobs can be processed independently of the API lifecycle.
+
+# Day 9 — Independent Workers and Horizontal Scaling
+
+## Objective
+
+Decouple the HTTP API from workload execution using Redis
+Streams and independent Go worker processes.
+
+## What I built
+
+- Added a PostgreSQL migration to persist input file locations.
+- Implemented atomic job claiming using UPDATE ... RETURNING.
+- Refactored the asynchronous API into a Redis producer.
+- Removed asynchronous processing from the API process.
+- Created an independent worker executable.
+- Implemented unique consumer identities.
+- Implemented graceful shutdown using operating system signals.
+- Integrated Redis acknowledgments with PostgreSQL job updates.
+- Created a reusable Python load-testing script.
+- Benchmarked horizontal scaling across multiple worker processes.
+
+## Architecture
+
+The API validates requests, saves input files, creates PostgreSQL
+job records and publishes job IDs to Redis Streams.
+
+Independent workers consume messages, atomically claim jobs,
+retrieve workload parameters, execute processors and persist
+the final outcome before acknowledging Redis messages.
+
+## What I learned
+
+### Process isolation
+
+Independent processes have separate virtual address spaces.
+They communicate through external services and serialized data.
+
+### Atomic job claiming
+
+Combining conditional UPDATE and RETURNING operations prevents
+multiple workers from successfully claiming the same pending job.
+
+### Producer-consumer architecture
+
+Separating submission from execution allows jobs to remain
+queued while workers are unavailable.
+
+Workers can continue processing independently of the API.
+
+### Horizontal and vertical scaling
+
+Horizontal scaling increases the number of processing instances.
+
+Vertical scaling increases resources available to individual
+instances.
+
+### Latency and throughput
+
+Latency measures how long individual operations take.
+Throughput measures how much work a system completes per
+unit of time.
+
+Increasing concurrency can improve aggregate throughput while
+increasing individual processing latency.
+
+### Resource saturation
+
+Horizontal scaling experiences diminishing returns because
+workers compete for CPU cores, memory bandwidth, storage
+and other shared resources.
+
+### Dual-write problem
+
+PostgreSQL job creation and Redis publication are independent
+operations. A failure between them can leave a job stranded.
+
+## Performance benchmarks
+
+Hardware: Apple M4 Pro, 24 GB RAM
+Workload: 12 JPEG resizing jobs per configuration
+Input dimensions: 5184 x 3456
+Output dimensions: 800 x 533
+
+| Workers | Time | Jobs/sec | Speedup | Efficiency |
+|---|---:|---:|---:|---:|
+| 1 | 5.696s | 2.11 | 1.00x | 100% |
+| 2 | 3.012s | 3.98 | 1.89x | 94.56% |
+| 4 | 1.804s | 6.65 | 3.16x | 78.94% |
+
+Results:
+
+- 36 of 36 jobs completed successfully.
+- 215.7% throughput improvement from one to four workers.
+- 68.3% reduction in batch completion time.
+- Zero remaining unacknowledged messages.
+- Zero consumer group lag.
+
+Measurements represent one local batch per configuration
+and include submission and status polling overhead.
+
+## Failure isolation experiment
+
+Successfully submitted an image processing job, terminated
+the API and launched an independent worker approximately
+16 minutes later.
+
+The worker retrieved the preserved Redis message, processed
+the image in approximately 494 ms and acknowledged the message
+while the API remained offline.
+
+## Current limitations
+
+- No automatic processing retries.
+- No application-level recovery of stranded processing jobs.
+- PostgreSQL and Redis dual-write consistency risks.
+- Local filesystem storage limits multi-machine deployment.
+- No automatic worker scaling.
+- No dedicated monitoring infrastructure.
+
+## Next steps
+
+Implement retries, worker failure recovery, processing leases,
+idempotency protections and dead-letter handling.
+
