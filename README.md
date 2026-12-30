@@ -149,6 +149,71 @@ without client resubmission.
 Taskflow uses at-least-once message delivery with
 database-backed ownership checks to protect job state.
 
+## Redis Caching
+
+Taskflow implements a cache-aside architecture for individual
+job lookups using Redis.
+
+Completed and failed jobs are cached for five minutes.
+Pending and processing jobs are retrieved directly from
+PostgreSQL to avoid returning outdated execution states.
+
+PostgreSQL remains the authoritative data source.
+
+### Cache configuration
+
+| Setting | Value |
+|---|---|
+| Strategy | Cache-aside |
+| TTL | 5 minutes |
+| Cache read timeout | 50 ms |
+| Cache write timeout | 50 ms |
+| Eligible statuses | Completed, failed |
+| Cache key | taskflow:cache:job:{id} |
+
+### Cache observability
+
+The GET /jobs/{id} endpoint exposes cache behavior
+through the X-Cache response header.
+
+| Header | Meaning |
+|---|---|
+| HIT | Job retrieved from Redis |
+| MISS | Job retrieved from PostgreSQL after a cache miss |
+| BYPASS | Cache lookup failed and PostgreSQL served the request |
+
+### Local performance benchmarks
+
+Benchmarks were conducted on an Apple M4 Pro using a
+single client, persistent HTTP connections, 50 warm-up
+requests, and three runs of 2,000 measured requests.
+
+| Metric | PostgreSQL | Redis cache |
+|---|---:|---:|
+| Average latency | 0.443 ms | 0.440 ms |
+| Average run P95 | 0.679 ms | 0.617 ms |
+| Average run P99 | 1.320 ms | 1.307 ms |
+| Average throughput | 2,281 req/s | 2,271 req/s |
+
+A separate experiment served 5,000 repeated lookups
+of a completed job with a 100% cache hit ratio and
+zero additional observed PostgreSQL jobs table scans.
+
+Local latency remained comparable between implementations.
+The primary demonstrated benefit was reduced database load.
+
+### Failure handling
+
+Job lookups automatically fall back to PostgreSQL when
+Redis becomes unavailable during runtime.
+
+Successful cache reconnection was verified after restarting
+Redis without restarting the API.
+
+### Running the benchmark
+
+python3 scripts/cache_benchmark.py <job_id> 2000
+
 ### Database migrations
 
 Apply migrations in numerical order.

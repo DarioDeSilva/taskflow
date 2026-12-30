@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dariodesilva/taskflow/internal/cache"
 	"github.com/dariodesilva/taskflow/internal/database"
 	"github.com/dariodesilva/taskflow/internal/processor"
 	"github.com/dariodesilva/taskflow/internal/queue"
@@ -24,6 +25,7 @@ import (
 type Server struct {
 	DB    *pgxpool.Pool
 	Queue *queue.Queue
+	Cache *cache.Cache
 }
 
 func main() {
@@ -71,9 +73,15 @@ func run() error {
 		return fmt.Errorf("initialize storage: %w", err)
 	}
 
+	jobCache := cache.New(
+		redisClient,
+		5*time.Minute,
+	)
+
 	server := &Server{
 		DB:    pool,
 		Queue: jobQueue,
+		Cache: jobCache,
 	}
 
 	mux := http.NewServeMux()

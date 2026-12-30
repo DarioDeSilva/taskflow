@@ -14,7 +14,11 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-func (s *Server) getJobHandler(w http.ResponseWriter, r *http.Request) {
+func (s *Server) getJobHandler(
+	w http.ResponseWriter,
+	r *http.Request,
+) {
+	// Validate the job ID
 	id := r.PathValue("id")
 
 	var uuid pgtype.UUID
@@ -25,12 +29,49 @@ func (s *Server) getJobHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	id = uuid.String()
+
+	// Overall request timeout
 	ctx, cancel := context.WithTimeout(
 		r.Context(),
 		5*time.Second,
 	)
 	defer cancel()
 
+	// Attempt cache lookup
+	cacheCtx, cacheCancel := context.WithTimeout(
+		ctx,
+		50*time.Millisecond,
+	)
+
+	cachedJob, found, cacheErr := s.Cache.GetJob(
+		cacheCtx,
+		id,
+	)
+
+	cacheCancel()
+
+	if cacheErr != nil {
+		log.Printf("Cache lookup error: %v", cacheErr)
+	}
+
+	// Cache hit
+	if cacheErr == nil && found &&
+		cachedJob.ID == id &&
+		(cachedJob.Status == "completed" ||
+			cachedJob.Status == "failed") {
+
+		w.Header().Set("X-Cache", "HIT")
+		w.Header().Set("Content-Type", "application/json")
+
+		if err := json.NewEncoder(w).Encode(cachedJob); err != nil {
+			log.Printf("Encode cached job: %v", err)
+		}
+
+		return
+	}
+
+	// Fall back to PostgreSQL
 	job, err := database.GetJobByID(ctx, s.DB, id)
 
 	if err != nil {
@@ -47,6 +88,31 @@ func (s *Server) getJobHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if cacheErr != nil {
+		w.Header().Set("X-Cache", "BYPASS")
+	} else {
+		w.Header().Set("X-Cache", "MISS")
+	}
+
+	// Populate cache when appropriate
+	if cacheErr == nil &&
+		(job.Status == "completed" || job.Status == "failed") {
+
+		setCtx, setCancel := context.WithTimeout(
+			ctx,
+			50*time.Millisecond,
+		)
+
+		err := s.Cache.SetJob(setCtx, job)
+
+		setCancel()
+
+		if err != nil {
+			log.Printf("Cache write error: %v", err)
+		}
+	}
+
+	// Return database result
 	w.Header().Set("Content-Type", "application/json")
 
 	if err := json.NewEncoder(w).Encode(job); err != nil {

@@ -736,3 +736,143 @@ its message.
 I also learned how database transactions, idempotency,
 leases, and retry policies work together to maintain
 consistent application state.
+
+## Day 11 — December 30, 2026
+
+### Objective
+
+Reduce unnecessary PostgreSQL queries by implementing
+application-level caching and evaluating its effect on
+performance and reliability.
+
+### Implementation
+
+- Created a dedicated internal/cache package.
+- Reused the existing Redis connection pool.
+- Implemented cache-aside retrieval.
+- Added configurable cache expiration.
+- Implemented cache invalidation.
+- Restricted caching to terminal job states.
+- Added independent cache operation timeouts.
+- Integrated PostgreSQL fallback on cache failures.
+- Added X-Cache response headers.
+- Developed a reusable HTTP benchmarking script.
+
+### Concepts learned
+
+#### Temporal locality
+
+Recently accessed information is likely to be accessed
+again in the near future. Caching takes advantage of
+this behavior to avoid repeated work.
+
+#### Cache-aside architecture
+
+The application checks Redis before querying PostgreSQL.
+On a cache miss, it retrieves the authoritative data and
+populates the cache when appropriate.
+
+#### Cache invalidation
+
+Cached information can become stale when the underlying
+database changes. Taskflow reduces this risk by caching
+terminal states and enforcing expiration.
+
+#### Graceful degradation
+
+Optional infrastructure failures should have a limited
+impact on application availability. Taskflow continues
+serving job lookups through PostgreSQL during Redis outages.
+
+#### Tail latency
+
+P95 and P99 measurements reveal performance characteristics
+that average response times can conceal.
+
+### Integration testing
+
+Implemented tests for:
+
+- Cache hits and misses
+- Terminal status caching
+- Active status exclusion
+- Explicit invalidation
+- Automatic expiration
+- Corrupted JSON
+- Context cancellation
+- Test data cleanup
+
+Cache package statement coverage reached 87.5%.
+
+### Performance experiments
+
+Conducted three sequential benchmarks of 2,000 measured
+requests per implementation using persistent HTTP connections.
+
+| Metric | PostgreSQL | Redis |
+|---|---:|---:|
+| Average latency | 0.443 ms | 0.440 ms |
+| Average run P50 | 0.407 ms | 0.401 ms |
+| Average run P95 | 0.679 ms | 0.617 ms |
+| Average run P99 | 1.320 ms | 1.307 ms |
+| Average throughput | 2,281 req/s | 2,271 req/s |
+
+### Database workload experiment
+
+Executed 5,000 repeated requests against a cached job.
+
+All 5,000 requests succeeded and were served from Redis.
+
+PostgreSQL table statistics remained unchanged.
+
+- Additional sequential scans: 0
+- Additional index scans: 0
+- Cache hit ratio: 100%
+- Throughput: 2,353 requests per second
+
+The measured Redis memory usage for the sample cached
+job was 404 bytes.
+
+### Failure simulation
+
+Stopped the Redis container while the API remained running.
+
+The API successfully retrieved job information from
+PostgreSQL and returned HTTP 200 with X-Cache: BYPASS.
+
+After restarting Redis, the API automatically resumed
+serving cached responses without requiring a restart.
+
+### Findings
+
+Redis produced minimal overall latency improvement in
+the local benchmark because the database contained only
+71 jobs and PostgreSQL already held the relevant pages
+in shared memory.
+
+The most significant benefit was eliminating repeated
+database lookups for cached information.
+
+### Remaining limitations
+
+- Active job polling still requires PostgreSQL queries.
+- Benchmarks focused on a single frequently accessed job.
+- Redis currently handles both queuing and caching.
+- API startup still requires Redis availability.
+- Concurrent production workloads remain untested.
+
+### Reflection
+
+Today I learned that an optimization can improve system
+scalability without significantly improving individual
+request latency.
+
+I also learned the importance of benchmarking before
+and after architectural changes instead of assuming
+that introducing a faster data store will automatically
+improve application performance.
+
+The most valuable result was demonstrating that Taskflow
+could serve thousands of repeated requests without
+additional observed database scans while maintaining
+job lookup availability during a Redis outage.
